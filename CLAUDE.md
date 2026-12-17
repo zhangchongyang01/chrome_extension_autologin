@@ -55,7 +55,7 @@ Injected on all URLs at `document_idle`. Handles auto-fill by detecting login fo
 
 ## Key Conventions
 
-- URL pattern matching uses `*` (any chars) and `?` (single char) wildcards, implemented in `utils/siteDetector.js`
+- URL patterns match from the beginning and allow appended parameters or other suffixes; `*` (any chars) and `?` (single char) wildcards are supported in `utils/siteDetector.js`
 - All storage operations go through background.js; UI never accesses `chrome.storage` directly (except for the `onChanged` listener to refresh lists)
 - HTML is sanitized via `escapeHtml()` (createElement + textContent) before DOM insertion
 - CSP is strict: `script-src 'self'; object-src 'self'`

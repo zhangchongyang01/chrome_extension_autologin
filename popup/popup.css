@@ -200,16 +200,40 @@ body {
   border-color: #667eea;
 }
 
+.site-item.current-site {
+  background: #fff1f0;
+  border-color: #ff4d4f;
+  box-shadow: 0 0 0 2px rgba(255, 77, 79, 0.12);
+}
+
+.site-item.current-site:hover {
+  border-color: #cf1322;
+}
+
 .site-info {
   flex: 1;
   min-width: 0;
 }
 
+.site-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
 .site-info h3 {
+  flex: 1;
+  min-width: 0;
   font-size: 16px;
   font-weight: 600;
-  margin-bottom: 4px;
+  margin-bottom: 0;
   color: #333;
+}
+
+.site-title .badge-current {
+  flex-shrink: 0;
+  margin-top: 1px;
 }
 
 .site-url {
@@ -231,6 +255,12 @@ body {
   border-radius: 12px;
   font-size: 11px;
   font-weight: 500;
+}
+
+.badge-current {
+  background: #cf1322;
+  color: #fff;
+  font-weight: 600;
 }
 
 .badge-success {

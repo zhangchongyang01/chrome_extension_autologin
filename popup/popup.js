@@ -5,11 +5,13 @@
 class PopupManager {
   constructor() {
     this.sites = [];
+    this.currentUrl = '';
     this.editingSiteId = null;
     this.init();
   }
 
   async init() {
+    await this.updateCurrentUrl();
     await this.loadSites();
     this.setupEventListeners();
     this.setupStorageListener();
@@ -112,6 +114,50 @@ class PopupManager {
     }
   }
 
+  async updateCurrentUrl() {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      this.currentUrl = tab?.url || '';
+    } catch (error) {
+      this.currentUrl = '';
+    }
+  }
+
+  matchesCurrentUrl(site) {
+    if (!this.currentUrl || !site.urlPattern) return false;
+
+    try {
+      const patternUrl = new URL(site.urlPattern);
+      if (patternUrl.origin !== new URL(this.currentUrl).origin) return false;
+    } catch (error) {
+      // 含通配符的模式继续按正则匹配
+    }
+
+    const regexPattern = site.urlPattern
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*/g, '.*')
+      .replace(/\?/g, '.');
+
+    try {
+      return new RegExp('^' + regexPattern, 'i').test(this.currentUrl);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  getCurrentSite() {
+    return this.sites
+      .filter(site => this.matchesCurrentUrl(site))
+      .sort((a, b) => (b.pinnedAt || 0) - (a.pinnedAt || 0))[0] || null;
+  }
+
+  getFilteredSites() {
+    return [...this.sites].sort((a, b) => {
+      const matchDiff = Number(this.matchesCurrentUrl(b)) - Number(this.matchesCurrentUrl(a));
+      return matchDiff || (b.pinnedAt || 0) - (a.pinnedAt || 0);
+    });
+  }
+
   /**
    * 渲染网站列表
    * @param {boolean} scrollToBottom - 是否滚动到底部
@@ -141,8 +187,9 @@ class PopupManager {
     }
     sitesList.innerHTML = '';
 
-    this.sites.forEach(site => {
-      const siteItem = this.createSiteItem(site);
+    const currentSiteId = this.getCurrentSite()?.id;
+    this.getFilteredSites().forEach(site => {
+      const siteItem = this.createSiteItem(site, site.id === currentSiteId);
       sitesList.appendChild(siteItem);
     });
 
@@ -158,12 +205,16 @@ class PopupManager {
   /**
    * 创建网站项
    */
-  createSiteItem(site) {
+  createSiteItem(site, isCurrent) {
     const item = document.createElement('div');
-    item.className = 'site-item';
+    item.className = 'site-item' + (isCurrent ? ' current-site' : '');
+    if (isCurrent) item.setAttribute('aria-current', 'true');
     item.innerHTML = `
       <div class="site-info">
-        <h3>${this.escapeHtml(site.name)}</h3>
+        <div class="site-title">
+          <h3>${this.escapeHtml(site.name)}</h3>
+          ${isCurrent ? '<span class="badge badge-current">当前生效</span>' : ''}
+        </div>
         <p class="site-url">${this.escapeHtml(site.urlPattern)}</p>
         <div class="site-options">
           <span class="badge ${site.autoFill ? 'badge-success' : 'badge-disabled'}">

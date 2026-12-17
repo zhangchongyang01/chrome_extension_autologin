@@ -9,12 +9,14 @@ class SidePanelManager {
     this.editingSiteId = null;
     this.editingRuleId = null;
     this.searchKeyword = '';
+    this.currentUrl = '';
     this.currentPage = 1;
     this.pageSize = 10;
     this.init();
   }
 
   async init() {
+    await this.updateCurrentUrl();
     await this.loadSites();
     this.setupEventListeners();
     this.setupStorageListener();
@@ -27,6 +29,14 @@ class SidePanelManager {
    * 设置事件监听
    */
   setupEventListeners() {
+    document.getElementById('sitesTabBtn').addEventListener('click', () => {
+      this.switchView('sites');
+    });
+
+    document.getElementById('settingsTabBtn').addEventListener('click', () => {
+      this.switchView('settings');
+    });
+
     // 添加网站按钮
     document.getElementById('addSiteBtn').addEventListener('click', () => {
       this.openModal();
@@ -123,8 +133,7 @@ class SidePanelManager {
     // 分页按钮事件
     document.getElementById('prevPageBtn').addEventListener('click', () => {
       if (this.currentPage > 1) {
-        this.currentPage--;
-        this.renderSites();
+        this.goToPage(this.currentPage - 1);
       }
     });
 
@@ -132,10 +141,32 @@ class SidePanelManager {
       const filtered = this.getFilteredSites();
       const totalPages = Math.ceil(filtered.length / this.pageSize);
       if (this.currentPage < totalPages) {
-        this.currentPage++;
-        this.renderSites();
+        this.goToPage(this.currentPage + 1);
       }
     });
+
+    document.getElementById('jumpPageBtn').addEventListener('click', () => {
+      this.jumpToPage();
+    });
+
+    document.getElementById('pageJumpInput').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        this.jumpToPage();
+      }
+    });
+  }
+
+  switchView(view) {
+    const isSitesView = view === 'sites';
+    document.getElementById('sitesView').classList.toggle('active', isSitesView);
+    document.getElementById('settingsView').classList.toggle('active', !isSitesView);
+    document.getElementById('sitesTabBtn').classList.toggle('active', isSitesView);
+    document.getElementById('settingsTabBtn').classList.toggle('active', !isSitesView);
+    document.getElementById('sitesTabBtn').setAttribute('aria-selected', String(isSitesView));
+    document.getElementById('settingsTabBtn').setAttribute('aria-selected', String(!isSitesView));
+    document.getElementById('viewTitle').textContent = isSitesView ? '网站管理' : '配置';
+    document.getElementById('addSiteBtn').style.display = isSitesView ? '' : 'none';
   }
 
   /**
@@ -175,8 +206,45 @@ class SidePanelManager {
     }
   }
 
+  async updateCurrentUrl() {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      this.currentUrl = tab?.url || '';
+    } catch (error) {
+      this.currentUrl = '';
+    }
+  }
+
+  matchesCurrentUrl(site) {
+    if (!this.currentUrl || !site.urlPattern) return false;
+
+    try {
+      const patternUrl = new URL(site.urlPattern);
+      if (patternUrl.origin !== new URL(this.currentUrl).origin) return false;
+    } catch (error) {
+      // 含通配符的模式继续按正则匹配
+    }
+
+    const regexPattern = site.urlPattern
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*/g, '.*')
+      .replace(/\?/g, '.');
+
+    try {
+      return new RegExp('^' + regexPattern, 'i').test(this.currentUrl);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  getCurrentSite() {
+    return this.sites
+      .filter(site => this.matchesCurrentUrl(site))
+      .sort((a, b) => (b.pinnedAt || 0) - (a.pinnedAt || 0))[0] || null;
+  }
+
   /**
-   * 获取过滤后的网站列表（置顶项按 pinnedAt 降序排在最前）
+   * 获取过滤后的网站列表（当前页面匹配项优先，其余按 pinnedAt 降序）
    */
   getFilteredSites() {
     let list = this.sites;
@@ -187,8 +255,10 @@ class SidePanelManager {
         site.urlPattern.toLowerCase().includes(keyword)
       );
     }
-    // 置顶排序：pinnedAt 大的（后置顶）排在最前，未置顶（0）排在后面
-    return [...list].sort((a, b) => (b.pinnedAt || 0) - (a.pinnedAt || 0));
+    return [...list].sort((a, b) => {
+      const matchDiff = Number(this.matchesCurrentUrl(b)) - Number(this.matchesCurrentUrl(a));
+      return matchDiff || (b.pinnedAt || 0) - (a.pinnedAt || 0);
+    });
   }
 
   renderSites(scrollToBottom = false) {
@@ -201,6 +271,9 @@ class SidePanelManager {
     }
 
     const filtered = this.getFilteredSites();
+    document.getElementById('siteCount').textContent = this.searchKeyword
+      ? `${filtered.length} 条结果`
+      : `${this.sites.length} 条配置`;
 
     if (filtered.length === 0) {
       if (emptyState) {
@@ -228,8 +301,9 @@ class SidePanelManager {
     const pageItems = filtered.slice(startIndex, startIndex + this.pageSize);
 
     sitesList.innerHTML = '';
+    const currentSiteId = this.getCurrentSite()?.id;
     pageItems.forEach(site => {
-      const siteItem = this.createSiteItem(site);
+      const siteItem = this.createSiteItem(site, site.id === currentSiteId);
       sitesList.appendChild(siteItem);
     });
 
@@ -237,9 +311,31 @@ class SidePanelManager {
 
     if (scrollToBottom) {
       setTimeout(() => {
-        sitesList.scrollTop = sitesList.scrollHeight;
+        const sitesView = document.getElementById('sitesView');
+        sitesView.scrollTop = sitesView.scrollHeight;
       }, 0);
     }
+  }
+
+  goToPage(page) {
+    this.currentPage = page;
+    this.renderSites();
+
+    const sitesView = document.getElementById('sitesView');
+    const searchBar = document.querySelector('.search-bar');
+    const listHeading = document.querySelector('.list-heading');
+    const listTop = listHeading.getBoundingClientRect().top
+      - sitesView.getBoundingClientRect().top
+      + sitesView.scrollTop
+      - searchBar.offsetHeight;
+    sitesView.scrollTop = Math.max(0, listTop);
+  }
+
+  jumpToPage() {
+    const input = document.getElementById('pageJumpInput');
+    const totalPages = Math.ceil(this.getFilteredSites().length / this.pageSize);
+    const requestedPage = Math.trunc(Number(input.value)) || 1;
+    this.goToPage(Math.min(Math.max(requestedPage, 1), totalPages));
   }
 
   /**
@@ -260,6 +356,8 @@ class SidePanelManager {
 
     pagination.style.display = 'flex';
     pageInfo.textContent = `${this.currentPage} / ${totalPages}`;
+    const pageJumpInput = document.getElementById('pageJumpInput');
+    pageJumpInput.max = totalPages;
     prevBtn.disabled = this.currentPage <= 1;
     nextBtn.disabled = this.currentPage >= totalPages;
   }
@@ -267,17 +365,18 @@ class SidePanelManager {
   /**
    * 创建网站项
    */
-  createSiteItem(site) {
+  createSiteItem(site, isCurrent) {
     const item = document.createElement('div');
     const isPinned = !!site.pinnedAt;
-    item.className = 'site-item' + (isPinned ? ' pinned' : '');
+    item.className = 'site-item' + (isPinned ? ' pinned' : '') + (isCurrent ? ' current-site' : '');
     item.dataset.siteId = site.id;
+    if (isCurrent) item.setAttribute('aria-current', 'true');
     item.innerHTML = `
-      <button class="btn-icon btn-duplicate" data-action="duplicate" data-id="${site.id}" title="复制当前配置" aria-label="复制当前配置">
-        <span aria-hidden="true">⧉</span>
-      </button>
       <div class="site-info">
-        <h3>${this.escapeHtml(site.name)}</h3>
+        <div class="site-title">
+          <h3>${this.escapeHtml(site.name)}</h3>
+          ${isCurrent ? '<span class="badge badge-current">当前生效</span>' : ''}
+        </div>
         <p class="site-url">${this.escapeHtml(site.urlPattern)}</p>
         <div class="site-options">
           <span class="badge ${site.autoFill ? 'badge-success' : 'badge-disabled'}">
@@ -288,20 +387,24 @@ class SidePanelManager {
         </div>
       </div>
       <div class="site-actions">
-        <button class="btn-icon ${isPinned ? 'pinned-active' : ''}" data-action="pin" data-id="${site.id}" title="${isPinned ? '取消置顶' : '置顶'}">
-          ${isPinned ? '📍' : '📌'}
+        <button class="btn-icon btn-duplicate" data-action="duplicate" data-id="${site.id}" data-tooltip="复制配置" aria-label="复制配置">
+          <svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></svg>
         </button>
-        <button class="btn-icon" data-action="open" data-id="${site.id}" title="打开登录页面">
-          🔗
+        <button class="btn-icon ${isPinned ? 'pinned-active' : ''}" data-action="pin" data-id="${site.id}" data-tooltip="${isPinned ? '取消置顶' : '置顶'}" aria-label="${isPinned ? '取消置顶' : '置顶'}" aria-pressed="${isPinned}">
+          <svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="pin-head" d="M9 10.8V5L7 3h10l-2 2v5.8a2 2 0 0 0 .4 1.2L17 14H7l1.6-2a2 2 0 0 0 .4-1.2Z"/><path class="pin-stem" d="M12 14v7"/></svg>
         </button>
-        <button class="btn-icon" data-action="edit" data-id="${site.id}" title="编辑">
-          ✏️
+        <button class="btn-icon" data-action="open" data-id="${site.id}" data-tooltip="打开登录页面" aria-label="打开登录页面">
+          <svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/></svg>
         </button>
-        <button class="btn-icon" data-action="delete" data-id="${site.id}" title="删除">
-          🗑️
+        <button class="btn-icon" data-action="edit" data-id="${site.id}" data-tooltip="编辑" aria-label="编辑">
+          <svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+        </button>
+        <button class="btn-icon" data-action="delete" data-id="${site.id}" data-tooltip="删除" aria-label="删除">
+          <svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg>
         </button>
       </div>
     `;
+    item.querySelector('.site-url').title = site.urlPattern;
 
     // 绑定事件
     item.querySelector('[data-action="duplicate"]').addEventListener('click', (event) => {
@@ -677,10 +780,10 @@ class SidePanelManager {
             // 如果响应中没有网站数据，重新加载列表
             await this.loadSites();
             // 加载完成后也滚动到底部
-            const sitesList = document.getElementById('sitesList');
-            if (sitesList) {
+            const sitesView = document.getElementById('sitesView');
+            if (sitesView) {
               setTimeout(() => {
-                sitesList.scrollTop = sitesList.scrollHeight;
+                sitesView.scrollTop = sitesView.scrollHeight;
               }, 100);
             }
           }

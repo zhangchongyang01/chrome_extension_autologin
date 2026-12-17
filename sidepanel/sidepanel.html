@@ -9,27 +9,27 @@
 <body>
   <div class="container">
     <header class="header">
-      <h1>自动登录助手</h1>
+      <h1 id="viewTitle">网站管理</h1>
       <div class="header-actions">
-        <button id="rulesBtn" class="btn btn-icon-header" title="默认凭证规则">⚙️</button>
-        <button id="exportBtn" class="btn btn-icon-header" title="导出配置">⬆️</button>
-        <button id="importBtn" class="btn btn-icon-header" title="导入配置">⬇️</button>
         <button id="addSiteBtn" class="btn btn-primary">+ 添加网站</button>
       </div>
     </header>
+
+    <nav class="main-tabs" role="tablist" aria-label="功能导航">
+      <button id="sitesTabBtn" class="main-tab active" type="button" role="tab" aria-selected="true" aria-controls="sitesView">网站</button>
+      <button id="settingsTabBtn" class="main-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsView">配置</button>
+    </nav>
     
     <!-- 隐藏的文件输入元素用于导入 -->
     <input type="file" id="importFileInput" accept=".json" style="display: none;">
 
+    <section id="sitesView" class="view-panel active" role="tabpanel" aria-labelledby="sitesTabBtn">
     <div class="current-page-info" id="currentPageInfo" style="display: none;">
-      <div class="info-item">
-        <span class="label">当前页面:</span>
-        <span class="value" id="currentUrl"></span>
-      </div>
-      <div class="info-item">
-        <span class="label">检测状态:</span>
+      <div class="current-page-heading">
+        <span class="current-page-label">当前页面</span>
         <span class="value" id="detectionStatus"></span>
       </div>
+      <div class="current-page-url" id="currentUrl"></div>
       <button id="testFillBtn" class="btn btn-secondary">手动填充</button>
     </div>
 
@@ -38,6 +38,11 @@
         <input type="text" id="searchInput" placeholder="搜索名称或 URL...">
         <button type="button" class="search-clear-btn" id="searchClearBtn" title="清空" style="display: none;">&times;</button>
       </div>
+    </div>
+
+    <div class="list-heading">
+      <h2>登录配置</h2>
+      <span class="site-count" id="siteCount"></span>
     </div>
 
     <div class="sites-list" id="sitesList">
@@ -51,7 +56,44 @@
       <button class="btn-page" id="prevPageBtn" disabled>&lt; 上一页</button>
       <span class="page-info" id="pageInfo">1 / 1</span>
       <button class="btn-page" id="nextPageBtn" disabled>下一页 &gt;</button>
+      <div class="page-jump">
+        <input id="pageJumpInput" type="number" min="1" aria-label="跳转页码" placeholder="页码">
+        <button class="btn-page" id="jumpPageBtn" type="button">跳转</button>
+      </div>
     </div>
+    </section>
+
+    <section id="settingsView" class="view-panel" role="tabpanel" aria-labelledby="settingsTabBtn">
+      <div class="settings-group">
+        <h2>登录配置</h2>
+        <button id="rulesBtn" class="settings-item" type="button">
+          <span class="settings-item-text">
+            <strong>默认凭证规则</strong>
+            <small>添加网站时按 URL 预填账号和密码</small>
+          </span>
+          <span class="settings-item-arrow" aria-hidden="true">›</span>
+        </button>
+      </div>
+
+      <div class="settings-group">
+        <h2>数据管理</h2>
+        <button id="exportBtn" class="settings-item" type="button">
+          <span class="settings-item-text">
+            <strong>导出配置</strong>
+            <small>将网站配置备份为 JSON 文件</small>
+          </span>
+          <span class="settings-action-label">导出</span>
+        </button>
+        <button id="importBtn" class="settings-item" type="button">
+          <span class="settings-item-text">
+            <strong>导入配置</strong>
+            <small>从 JSON 文件恢复网站配置</small>
+          </span>
+          <span class="settings-action-label">导入</span>
+        </button>
+      </div>
+      <p class="settings-note">配置保存在当前浏览器中，建议定期导出备份。</p>
+    </section>
 
     <!-- 添加/编辑网站表单 -->
     <div class="modal" id="siteModal" style="display: none;">

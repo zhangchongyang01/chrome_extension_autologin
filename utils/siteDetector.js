@@ -5,11 +5,18 @@
 
 class SiteDetector {
   /**
-   * 检查 URL 是否匹配模式
+   * 检查 URL 是否从开头匹配模式，允许拼接参数或其他后缀
    * 支持通配符 * 和 ? 匹配
    */
   matchUrlPattern(url, pattern) {
     if (!pattern) return false;
+
+    try {
+      const patternUrl = new URL(pattern);
+      if (patternUrl.origin !== new URL(url).origin) return false;
+    } catch (error) {
+      // 含通配符的模式继续按正则匹配
+    }
     
     // 转换为正则表达式
     const regexPattern = pattern
@@ -17,7 +24,7 @@ class SiteDetector {
       .replace(/\*/g, '.*') // * 匹配任意字符
       .replace(/\?/g, '.'); // ? 匹配单个字符
     
-    const regex = new RegExp('^' + regexPattern + '$', 'i');
+    const regex = new RegExp('^' + regexPattern, 'i');
     return regex.test(url);
   }
 
@@ -185,10 +192,10 @@ class SiteDetector {
       const result = await chrome.storage.local.get(['sites']);
       const sites = result.sites || [];
 
-      // 先进行 URL 匹配
+      // URL 匹配后按置顶时间降序，后置顶的配置优先填充和登录
       const urlMatchedSites = sites.filter(site => 
         this.matchUrlPattern(currentUrl, site.urlPattern)
-      );
+      ).sort((a, b) => (b.pinnedAt || 0) - (a.pinnedAt || 0));
 
       // URL 不匹配任何配置时直接返回 null，不在其他路径页面填充
       if (urlMatchedSites.length === 0) {
